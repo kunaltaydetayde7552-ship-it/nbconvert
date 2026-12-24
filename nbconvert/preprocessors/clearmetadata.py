@@ -52,24 +52,61 @@ class ClearMetadataPreprocessor(Preprocessor):
 
     def nested_masks(self, mask):
         """Get the nested masks for a mask."""
-        return {
-            self.current_key(k[0]): k[1:]
-            for k in mask
-            if k and not isinstance(k, str) and len(k) > 1
-        }
+        nested = {}
+        for key_path in mask:
+            if isinstance(key_path, str) or not key_path:
+                continue
+            key = self.current_key(key_path)
+            remainder = key_path[1:]
+            if len(remainder) == 1 and isinstance(remainder[0], tuple):
+                remainder = remainder[0]
+            nested.setdefault(key, set()).add(tuple(remainder))
+        return nested
+
+    def _mask_tree(self, mask):
+        """Build a tree containing every key path in a metadata mask."""
+        tree = {}
+        for key_path in mask:
+            path = (key_path,) if isinstance(key_path, str) else self._flatten_path(key_path)
+            if not path:
+                continue
+            node = tree
+            for key in path[:-1]:
+                node = node.setdefault(key, {})
+            node[path[-1]] = None
+        return tree
+
+    def _flatten_path(self, path):
+        """Flatten tuple-wrapped key paths into a sequence of keys."""
+        flattened = []
+        for key in path:
+            if isinstance(key, tuple):
+                flattened.extend(self._flatten_path(key))
+            else:
+                flattened.append(key)
+        return tuple(flattened)
 
     def nested_filter(self, items, mask):
         """Get the nested filter for items given a mask."""
-        keep_current = self.current_mask(mask)
-        keep_nested_lookup = self.nested_masks(mask)
+        mask = list(mask)
+        if all(
+            isinstance(entry, tuple)
+            and len(entry) == 2
+            and isinstance(entry[0], str)
+            and (entry[1] is None or isinstance(entry[1], dict))
+            for entry in mask
+        ):
+            keep_tree = dict(mask)
+        else:
+            keep_tree = self._mask_tree(mask)
         for k, v in items:
-            keep_nested = keep_nested_lookup.get(k)
-            if k in keep_current:
-                if keep_nested is not None:
-                    if isinstance(v, dict):
-                        yield k, dict(self.nested_filter(v.items(), keep_nested))
-                else:
-                    yield k, v
+            if k not in keep_tree:
+                continue
+            keep_nested = keep_tree[k]
+            if keep_nested is None:
+                yield k, v
+            elif isinstance(v, dict):
+                yield k, dict(self.nested_filter(v.items(), keep_nested.items()))
 
     def preprocess_cell(self, cell, resources, cell_index):
         """

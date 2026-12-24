@@ -125,6 +125,48 @@ class TestClearMetadata(PreprocessorTestsBase):
         assert nb.cells[0].metadata == {"test_nested": {"test_keep": "keep"}}
         assert not nb.metadata
 
+    def test_nested_cell_sibling_metadata(self):
+        """Preserve all requested sibling keys under a nested metadata key."""
+        nb = self.build_notebook()
+        res = self.build_resources()
+        preprocessor = self.build_preprocessor(
+            preserve_cell_metadata_mask=[
+                ("test_nested", "test_keep"),
+                ("test_nested", "test_filtered"),
+            ],
+            preserve_nb_metadata_mask=set(),
+        )
+        nb, res = preprocessor(nb, res)
+
+        assert nb.cells[0].metadata == {
+            "test_nested": {"test_keep": "keep", "test_filtered": "filter"}
+        }
+        assert not nb.metadata
+
+    def test_nested_cell_three_level_metadata(self):
+        """Preserve only the requested key at three nested metadata levels."""
+        nb = self.build_notebook()
+        res = self.build_resources()
+        nb.cells[0].metadata["test_nested"] = {
+            "test_level_two": {
+                "test_keep": "keep",
+                "test_filtered": "filter",
+            },
+            "test_sibling": "remove",
+        }
+        preprocessor = self.build_preprocessor(
+            preserve_cell_metadata_mask=[
+                ("test_nested", "test_level_two", "test_keep"),
+            ],
+            preserve_nb_metadata_mask=set(),
+        )
+        nb, res = preprocessor(nb, res)
+
+        assert nb.cells[0].metadata == {
+            "test_nested": {"test_level_two": {"test_keep": "keep"}}
+        }
+        assert not nb.metadata
+
     def test_selective_notebook_metadata(self):
         """Test the output of the ClearMetadataPreprocessor"""
         nb = self.build_notebook()
